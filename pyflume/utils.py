@@ -101,7 +101,18 @@ class FlumeResponseError(Exception):
 
     Attributes:
         message -- explanation of the error
+        status_code -- HTTP status code of the response
     """
+
+    def __init__(self, *args, status_code=None):
+        """Initialize the exception.
+
+        Args:
+            args: Exception arguments.
+            status_code: HTTP status code of the response.
+        """
+        super().__init__(*args)
+        self.status_code = status_code
 
 
 def flume_response_error(message, response):
@@ -132,4 +143,5 @@ def flume_response_error(message, response):
             response.status_code,
             error_message,
         ),
+        status_code=response.status_code,
     )

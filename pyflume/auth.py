@@ -1,13 +1,17 @@
 """Authenticates to Flume API."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 
 import jwt  # install pyjwt
 from requests import Session
 
 from .constants import DEFAULT_TIMEOUT, URL_OAUTH_TOKEN  # noqa: WPS300
-from .utils import configure_logger, flume_response_error  # noqa: WPS300
+from .utils import (  # noqa: WPS300
+    FlumeResponseError,
+    configure_logger,
+    flume_response_error,
+)
 
 # Configure logging
 LOGGER = configure_logger(__name__)
@@ -57,7 +61,7 @@ class FlumeAuth:  # noqa: WPS214
         self._token = None
         self._decoded_token = None
         self.user_id = None
-        self.authorization_header = None
+        self._authorization_header = None
 
         self._load_token(flume_token)
         self._verify_token()
@@ -73,8 +77,25 @@ class FlumeAuth:  # noqa: WPS214
         """
         return self._token
 
+    @property
+    def authorization_header(self):
+        """
+        Return authorization header, refreshing the token if it is expiring.
+
+        Returns:
+            Returns the authorization header for API requests.
+
+        """
+        self._verify_token()
+        return self._authorization_header
+
     def refresh_token(self):
-        """Refresh authorization token for session."""
+        """Refresh authorization token for session.
+
+        Raises:
+            FlumeResponseError: Token request failed for a reason other than
+                a rejected refresh token.
+        """
 
         payload = {
             "grant_type": "refresh_token",
@@ -83,7 +104,17 @@ class FlumeAuth:  # noqa: WPS214
             "client_secret": self._creds["client_secret"],
         }
 
-        self._load_token(self._request_token(payload))
+        try:
+            token = self._request_token(payload)
+        except FlumeResponseError as error:
+            # Refresh tokens are single use, so a rejected one needs a new login.
+            if error.status_code != 400:  # noqa: WPS432
+                raise
+            LOGGER.debug("Refresh token rejected, fetching token using _creds")
+            self.retrieve_token()
+            return
+
+        self._load_token(token)
 
     def retrieve_token(self):
         """Return authorization token for session."""
@@ -115,7 +146,7 @@ class FlumeAuth:  # noqa: WPS214
 
         self.user_id = self._decoded_token["user_id"]
 
-        self.authorization_header = {
+        self._authorization_header = {
             "authorization": "Bearer {0}".format(self._token.get("access_token")),
         }
 
@@ -153,9 +184,12 @@ class FlumeAuth:  # noqa: WPS214
         return json.loads(response.text)["data"][0]
 
     def _verify_token(self):
-        """Check to see if token is expiring in 12 hours."""
-        token_expiration = datetime.fromtimestamp(self._decoded_token["exp"])
-        time_difference = datetime.now() + timedelta(hours=12)  # noqa: WPS432
+        """Check to see if token is expiring in 5 minutes."""
+        token_expiration = datetime.fromtimestamp(
+            self._decoded_token["exp"],
+            timezone.utc,
+        )
+        time_difference = datetime.now(timezone.utc) + timedelta(minutes=5)
         LOGGER.debug("Token expiration time: %s", token_expiration)  # noqa: WPS323
         LOGGER.debug("Token comparison time: %s", time_difference)  # noqa: WPS323
 
