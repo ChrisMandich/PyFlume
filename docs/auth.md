@@ -27,8 +27,11 @@ Token Retrieval and Management
 `token`
 Property that returns the current JWT token.
 
+`authorization_header`
+Property that returns the request header, refreshing the token first if it expires within 5 minutes.
+
 `refresh_token()`
-Method to refresh the authorization token for the session.
+Method to refresh the authorization token for the session. If Flume rejects the refresh token, it logs in again with the username and password.
 
 `retrieve_token()`
 Method to return the authorization token for the session.
